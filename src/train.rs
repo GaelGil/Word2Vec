@@ -5,7 +5,7 @@ use candle_nn::{AdamW, Embedding, Module, Optimizer, VarBuilder, VarMap};
 use rand::Rng;
 
 pub struct Trainer {
-    // Trainser
+    // Trainer
     // vocab: The vocabs
     // model: The cbow model instance
     // optimizer: The optimizer
