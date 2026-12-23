@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::path::Path;
 
 #[derive(Clone)]
 pub struct Vocab {
@@ -22,7 +21,7 @@ impl Vocab {
         };
     }
 
-    pub fn build_from_tokens(&self, tokens: &[String], min_count: u32) -> Self {
+    pub fn build_from_tokens(tokens: &[String], min_count: u32) -> Self {
         // hold word counts
         let mut word_counts: HashMap<String, u64> = HashMap::new();
         // count words
@@ -53,14 +52,6 @@ impl Vocab {
         }
 
         vocab
-    }
-
-    pub fn tokenize(&self, text: &str) -> Vec<String> {
-        return text
-            .to_lowercase()
-            .split_whitespace()
-            .map(|s| s.to_string())
-            .collect();
     }
 
     pub fn get_id(&self, word: &str) -> u32 {

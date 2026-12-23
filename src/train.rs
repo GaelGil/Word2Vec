@@ -70,9 +70,6 @@ impl Trainer {
             let target_tensor = Tensor::new(&[target], &self.device)?;
             let context_tensor = Tensor::new(context.as_slice(), &self.device)?;
 
-            let pos_score = self.model.score(&target_tensor, &context_ids)?;
-            let poss_loss = context_embeds.mean_keepdim(0)?;
-
             let target_vec = target_embed.to_vec2::<f32>()?;
             let context_vec = context_mean.to_vec2::<f32>()?;
 

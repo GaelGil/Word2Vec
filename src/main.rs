@@ -1,6 +1,5 @@
 mod eval;
 mod model;
-mod sampler;
 mod train;
 mod vocab;
 
@@ -83,22 +82,6 @@ fn evaluate_model(
             Err(e) => println!("  Error: {:?}", e),
         }
     }
-
-    println!("\n=== Word Analogies ===");
-    let analogies = vec![("king", "man", "queen")];
-
-    for (a, b, c) in analogies {
-        println!("\n{} is to {} as {} is to:", a, b, c);
-        match evaluator.analogy(a, b, c, 5) {
-            Ok(results) => {
-                for (word, score) in results {
-                    println!("  {}: {:.4}", word, score);
-                }
-            }
-            Err(e) => println!("  Error: {:?}", e),
-        }
-    }
-
     Ok(())
 }
 

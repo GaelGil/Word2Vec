@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-candle-core = "0.10"
-candle-nn = "0.10"
+burn = { version = "0.22", features = ["flex"] }
 rand = "0.8"
 rand_chacha = "0.3"
