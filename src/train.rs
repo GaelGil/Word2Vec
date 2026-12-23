@@ -1,9 +1,9 @@
 use crate::model::CbowModel;
 use crate::vocab::Vocab;
 use burn::module::Module;
-use burn::nn::loss::{BinaryCrossEntropyLoss, BinaryCrossEntropyLossConfig}
-use burn::optim::{AdamConfig, AdamWConfig, GradientsParams, ModuleOptimizer}
-use burn::tensor::{Device, Int, Tensor, TensorData}
+use burn::nn::loss::{BinaryCrossEntropyLoss, BinaryCrossEntropyLossConfig};
+use burn::optim::{AdamWConfig, GradientsParams, ModuleOptimizer};
+use burn::tensor::{Device, Int, Tensor, TensorData};
 use rand::Rng;
 
 pub struct Trainer {
@@ -37,8 +37,9 @@ impl Trainer {
         let device = Device::flex().autodiff();
         let model = CbowModel::new(vocab.size(), embedding_dim, &device);
         let optimizer = AdamWConfig::new().with_weight_decay(0.01).init();
-        let bce = BinaryCrossEntropyLossConfig::new().with_logits(true).init(&device);
-
+        let bce = BinaryCrossEntropyLossConfig::new()
+            .with_logits(true)
+            .init(&device);
 
         Ok(Self {
             vocab,
@@ -58,36 +59,58 @@ impl Trainer {
         rng: &mut R,
         batch_size: usize,
     ) -> Result<f32> {
+        if tokens.len() <= 2 * self.window_size {
+            return Ok(0.0);
+        }
 
+        let mut total_loss = 0.0f32;
+        let mut num_batches = 0;
 
         let mut targets = Vec::with_capacity(batch_size);
-        let mut contexts = Vec::with_capacity(batch_size*2 * self.window_size);
+        let mut contexts = Vec::with_capacity(batch_size * 2 * self.window_size);
 
         for &i in chunk {
             targets.push(tokens[i] as i32);
-            for j in 1..=self.window_size{
-                contexts.push(tokens[i -j] as i32);
+            for j in 1..=self.window_size {
+                contexts.push(tokens[i - j] as i32);
                 contexts.push(tokens[i + j] as i32);
             }
         }
 
-        let target_ids = Tensor::<2, Int>::from_ints(TensorData::new(targets, [batch_size, 1]), &self.device);
-        let context_ids = Tensor::<2, Int>::from_ints(TensorData::new(targets, [batch_size, 2 *self.window_size]), &self.device);
+        let target_ids =
+            Tensor::<2, Int>::from_ints(TensorData::new(targets, [batch_size, 1]), &self.device);
+        let context_ids = Tensor::<2, Int>::from_ints(
+            TensorData::new(targets, [batch_size, 2 * self.window_size]),
+            &self.device,
+        );
 
         let context_mean = self.model.context_mean(context_ids);
         let pos_logits = self.model.logits(target_ids, context_mean.clone());
 
-        let neg: Vec<i32> = (0..batch_size * k).map(|_| rng.gen_range(0..self.vocab().size()) as i32).collect();
-        let neg_ids = Tensor::<2, Int>::from_ints(TensorData::new(neg, [batch_size, k]), &self.device);
+        let neg: Vec<i32> = (0..batch_size * k)
+            .map(|_| rng.gen_range(0..self.vocab().size()) as i32)
+            .collect();
+        let neg_ids =
+            Tensor::<2, Int>::from_ints(TensorData::new(neg, [batch_size, k]), &self.device);
         let neg_logits = self.model.logits(neg_ids, context_mean);
 
+        let pos_loss = self.bce.forward(
+            pos_logits,
+            Tensor::<2, Int>::zeros([batch_size, k], &self.device),
+        );
+        let neg_loss = self.bce.forward(
+            neg_logits,
+            Tensor::<2, Int>::zeros([batch_size, k], &self.device),
+        );
+        let loss = pos_loss + neg_loss;
+        let loss_value: f32 = loss.clone().into_scalar();
 
-
-
-            self.optimizer.backward_step(&loss)?;
-            total_loss += loss.to_vec0::<f32>()?;
-            num_batches += 1;
-
+        let grads = GradientsParams::from_grads(loss.backward(), &self.model);
+        self.model = self
+            .optimizer
+            .step(self.learning_rate, self.model.clone(), grads);
+        total_loss += loss_value;
+        steps += 1;
 
         if num_batches > 0 {
             Ok(total_loss / num_batches as f32)
