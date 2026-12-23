@@ -1,7 +1,9 @@
 use crate::model::CbowModel;
 use crate::vocab::Vocab;
-use candle_core::{DType, Device, Result, Tensor};
-use candle_nn::{AdamW, Embedding, Module, Optimizer, VarBuilder, VarMap};
+use burn::module::Module;
+use burn::nn::loss::{BinaryCrossEntropyLoss, BinaryCrossEntropyLossConfig}
+use burn::optim::{AdamConfig, AdamWConfig, GradientsParams, ModuleOptimizer}
+use burn::tensor::{Device, Int, Tensor, TensorData}
 use rand::Rng;
 
 pub struct Trainer {
@@ -9,13 +11,18 @@ pub struct Trainer {
     // vocab: The vocabs
     // model: The cbow model instance
     // optimizer: The optimizer
-    // embedding_dim: The embedding dimension
-    vocab: Vocab,
-    model: CbowModel,
-    var_map: VarMap,
-    optimizer: AdamW,
+    // bce: BinaryCrossEntropyLoss,
+    // window_size: usize,
+    // neg_samples: usize,
+    // learning_rate: f64,
+    // device:
+    pub vocab: Vocab,
+    pub model: CbowModel,
+    optimizer: ModuleOptimizer,
+    bce: BinaryCrossEntropyLoss,
     window_size: usize,
     neg_samples: usize,
+    learning_rate: f64,
     device: Device,
 }
 
@@ -25,22 +32,22 @@ impl Trainer {
         embedding_dim: usize,
         window_size: usize,
         neg_samples: usize,
-        learning_rate: f32,
+        learning_rate: f64,
     ) -> Result<Self> {
-        let device = Device::Cpu;
-        let var_map = VarMap::new();
-        let vb = VarBuilder::from_varmap(&var_map, DType::F32, &device);
+        let device = Device::flex().autodiff();
+        let model = CbowModel::new(vocab.size(), embedding_dim, &device);
+        let optimizer = AdamWConfig::new().with_weight_decay(0.01).init();
+        let bce = BinaryCrossEntropyLossConfig::new().with_logits(true).init(&device);
 
-        let model = CbowModel::new(vocab.size(), embedding_dim, vb)?;
-        let optimizer = AdamW::new_lr(var_map.all_vars(), learning_rate as f64)?;
 
         Ok(Self {
             vocab,
             model,
-            var_map,
             optimizer,
+            bce,
             window_size,
             neg_samples,
+            learning_rate,
             device,
         })
     }
@@ -49,8 +56,35 @@ impl Trainer {
         &mut self,
         tokens: &[u32],
         rng: &mut R,
-        _batch_size: usize,
+        batch_size: usize,
     ) -> Result<f32> {
+
+
+        let mut targets = Vec::with_capacity(batch_size);
+        let mut contexts = Vec::with_capacity(batch_size*2 * self.window_size);
+
+        for &i in chunk {
+            targets.push(tokens[i] as i32);
+            for j in 1..=self.window_size{
+                contexts.push(tokens[i -j] as i32);
+                contexts.push(tokens[i + j] as i32);
+            }
+        }
+
+        let target_ids = Tensor::<2, Int>::from_ints(TensorData::new(targets, [batch_size, 1]), &self.device);
+        let context_ids = Tensor::<2, Int>::from_ints(TensorData::new(targets, [batch_size, 2 *self.window_size]), &self.device);
+
+        let context_mean = self.model.context_mean(context_ids);
+        let pos_logits = self.model.logits(target_ids, context_mean.clone());
+
+        let neg: Vec<i32> = (0..batch_size * k).map(|_| rng.gen_range(0..self.vocab().size()) as i32).collect();
+        let neg_ids = Tensor::<2, Int>::from_ints(TensorData::new(neg, [batch_size, k]), &self.device);
+        let neg_logits = self.model.logits(neg_ids, context_mean);
+
+
+
+
+
         if tokens.len() <= 2 * self.window_size {
             return Ok(0.0);
         }
