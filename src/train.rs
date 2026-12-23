@@ -84,78 +84,10 @@ impl Trainer {
 
 
 
-
-        if tokens.len() <= 2 * self.window_size {
-            return Ok(0.0);
-        }
-
-        let mut total_loss = 0.0f32;
-        let mut num_batches = 0;
-
-        for i in self.window_size..tokens.len() - self.window_size {
-            let target = tokens[i];
-
-            let mut context = Vec::with_capacity(2 * self.window_size);
-            for j in 1..=self.window_size {
-                context.push(tokens[i - j]);
-                context.push(tokens[i + j]);
-            }
-
-            let target_tensor = Tensor::new(&[target], &self.device)?;
-            let context_tensor = Tensor::new(context.as_slice(), &self.device)?;
-
-            let target_vec = target_embed.to_vec2::<f32>()?;
-            let context_vec = context_mean.to_vec2::<f32>()?;
-
-            let dot = target_vec[0]
-                .iter()
-                .zip(context_vec[0].iter())
-                .map(|(a, b)| a * b)
-                .sum::<f32>();
-
-            let dot_tensor = Tensor::new(&[dot], &self.device)?;
-
-            let pos_loss = candle_nn::loss::binary_cross_entropy_with_logit(
-                &dot_tensor,
-                &Tensor::ones(1, DType::F32, &self.device)?,
-            )?;
-
-            let mut neg_loss_accum = 0.0f32;
-
-            for _ in 0..self.neg_samples {
-                let rand_idx = rng.gen_range(0..tokens.len());
-                let neg_target = tokens[rand_idx];
-
-                let neg_target_tensor = Tensor::new(&[neg_target], &self.device)?;
-                let neg_target_embed = self.target_embeddings.forward(&neg_target_tensor)?;
-
-                let neg_target_vec = neg_target_embed.to_vec2::<f32>()?;
-
-                let neg_dot = neg_target_vec[0]
-                    .iter()
-                    .zip(context_vec[0].iter())
-                    .map(|(a, b)| a * b)
-                    .sum::<f32>();
-
-                let neg_dot_tensor = Tensor::new(&[neg_dot], &self.device)?;
-
-                let n_loss = candle_nn::loss::binary_cross_entropy_with_logit(
-                    &neg_dot_tensor,
-                    &Tensor::zeros(1, DType::F32, &self.device)?,
-                )?;
-
-                neg_loss_accum += n_loss.to_vec0::<f32>()?;
-            }
-
-            let neg_loss = Tensor::new(neg_loss_accum / self.neg_samples as f32, &self.device)?;
-
-            let loss = (&pos_loss + &neg_loss)?;
-
             self.optimizer.backward_step(&loss)?;
-
             total_loss += loss.to_vec0::<f32>()?;
             num_batches += 1;
-        }
+
 
         if num_batches > 0 {
             Ok(total_loss / num_batches as f32)
